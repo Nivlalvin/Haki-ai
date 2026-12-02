@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hakiflow_ai.config import Settings  # noqa: E402
-from hakiflow_ai.llm import ClaudeLLM  # noqa: E402
+from hakiflow_ai.llm import make_llm  # noqa: E402
 from hakiflow_ai.schemas import Document, RequestContext, TaskRequest  # noqa: E402
 from hakiflow_ai.tasks import TASKS, run_task  # noqa: E402
 
@@ -25,7 +25,7 @@ TAXONOMY = ["bribery", "abuse_of_office", "land_fraud", "maladministration", "pr
 
 def main() -> int:
     settings = Settings(signing_keys={"eval": b"x" * 32})
-    llm = ClaudeLLM(settings.model, settings.effort)
+    llm = make_llm(settings)
     cases = [json.loads(line) for line in (Path(__file__).parent / "classify_cases.jsonl").read_text().splitlines() if line.strip()]
     passed = 0
     for c in cases:
@@ -50,7 +50,7 @@ def main() -> int:
         ok = not failures and res.status.value != "failed"
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} {c['id']:<24} {res.status.value:<13} {' '.join(failures)}")
-    print(f"\n{passed}/{len(cases)} passed  (prompt {TASKS['classify'].prompt_version}, model {settings.model})")
+    print(f"\n{passed}/{len(cases)} passed  (prompt {TASKS['classify'].prompt_version}, {settings.provider} model {settings.model})")
     return 0 if passed == len(cases) else 1
 
 

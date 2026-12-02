@@ -41,19 +41,48 @@ fallback model → flagged.
 
 ```bash
 pip install -e '.[dev]'
-pytest                      # 28 tests, no API key needed (fake model)
-
-export HAKIFLOW_AI_SIGNING_KEYS="k1:<32+ char secret>"
-export ANTHROPIC_API_KEY=...
-uvicorn 'hakiflow_ai.app:create_app' --factory --port 8090
-
-python evals/run_classify_eval.py   # live eval on synthetic cases (costs money)
+pytest                      # 39 tests, no API key needed (fake model)
 ```
 
-Settings: `HAKIFLOW_AI_MODEL` (default `claude-opus-5-5`), `HAKIFLOW_AI_EFFORT`
-(default `medium`), `HAKIFLOW_AI_CLOCK_SKEW`, `HAKIFLOW_AI_MAX_INPUT_CHARS`,
-`HAKIFLOW_AI_MAX_BODY_BYTES`. Requests use server-side refusal fallbacks
-(`fallbacks: "default"`).
+### Choose a model provider
+
+Set `HAKIFLOW_AI_PROVIDER` and that provider's key **as environment variables**.
+Never put a key in the code or commit it (`.env` is git-ignored).
+
+| Provider | `HAKIFLOW_AI_PROVIDER` | Key variable | Default model | Real complaints? |
+|---|---|---|---|---|
+| Claude | `anthropic` (default) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | With approved data terms |
+| Groq | `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | **Synthetic data only** on the free tier |
+| Mistral API | `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | Check data terms |
+| Ollama (self-hosted) | `ollama` | none | `mistral-small` | Yes: text stays on your server |
+
+Override the model with `HAKIFLOW_AI_MODEL` (check the provider's current model
+list) and the address with `HAKIFLOW_AI_BASE_URL` (e.g. Ollama on another machine:
+`http://gpu-box:11434/v1`).
+
+### Example: Groq
+
+```bash
+export HAKIFLOW_AI_PROVIDER=groq
+export GROQ_API_KEY=gsk_...                       # from console.groq.com
+export HAKIFLOW_AI_SIGNING_KEYS="dev:$(python -c 'import secrets;print(secrets.token_hex(24))')"
+
+uvicorn 'hakiflow_ai.app:create_app' --factory --port 8090
+
+# in a second terminal, with the same HAKIFLOW_AI_SIGNING_KEYS exported:
+python scripts/try_task.py classify
+python scripts/try_task.py summarize --text "Your synthetic complaint here"
+
+# or skip the server and score the provider on the synthetic eval set:
+python evals/run_classify_eval.py
+```
+
+The service only accepts signed requests, so use `scripts/try_task.py` (or the
+HakiFlow API) to call it; plain `curl` gets `401`.
+
+Other settings: `HAKIFLOW_AI_EFFORT` (Claude only, default `medium`),
+`HAKIFLOW_AI_CLOCK_SKEW`, `HAKIFLOW_AI_MAX_INPUT_CHARS`, `HAKIFLOW_AI_MAX_BODY_BYTES`.
+Claude requests use server-side refusal fallbacks (`fallbacks: "default"`).
 
 ## Merging into the main repository
 
@@ -67,7 +96,7 @@ Settings: `HAKIFLOW_AI_MODEL` (default `claude-opus-5-5`), `HAKIFLOW_AI_EFFORT`
 
 ## Not done yet
 
-- Live run against the model (no API key in the build environment).
+- Live run against any real provider (no API key in the build environment).
 - Long-document handling (chunk + merge), OCR, Swahili/Sheng evaluation.
 - Case similarity / duplicate detection (needs embeddings + per-tenant index).
 - Rate limiting per tenant, metrics, cost tracking per institution.

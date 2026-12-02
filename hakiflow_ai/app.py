@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from .config import Settings
-from .llm import LLM, ClaudeLLM
+from .llm import LLM, make_llm
 from .schemas import TaskRequest
 from .security import InMemoryNonceStore, NonceStore, SignatureError, Verifier
 from .tasks import TASKS, run_task
@@ -29,7 +29,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, nonces:
     if not settings.signing_keys:
         raise RuntimeError("HAKIFLOW_AI_SIGNING_KEYS is not set; refusing to start without request signing")
     verifier = Verifier(settings.signing_keys, nonces or InMemoryNonceStore(), settings.clock_skew_seconds)
-    llm = llm or ClaudeLLM(settings.model, settings.effort)
+    llm = llm or make_llm(settings)
 
     app = FastAPI(title="HakiFlow AI", docs_url=None, redoc_url=None, openapi_url=None)
 

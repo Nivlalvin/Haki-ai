@@ -63,7 +63,7 @@ def run_task(spec: TaskSpec, req: TaskRequest, llm: LLM, model_requested: str) -
         return TaskResult(status=ResultStatus.failed, review_reasons=["no_output"], error={"code": res.error or "unknown"}, **common)
 
     reasons = spec.checks(res.parsed, req)
-    if res.model_served and res.model_served != model_requested:
+    if res.fallback_used:
         reasons.append("served_by_fallback_model")
     status = ResultStatus.needs_review if reasons else ResultStatus.completed
     return TaskResult(status=status, review_reasons=reasons, output=res.parsed.model_dump(), **common)

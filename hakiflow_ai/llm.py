@@ -83,6 +83,8 @@ class LLMResult:
     output_tokens: int | None
     refusal_category: str | None = None
     error: str | None = None
+    # True only when the provider says another model answered (Claude server-side fallback).
+    fallback_used: bool = False
 
 
 class LLM(Protocol):
@@ -140,8 +142,19 @@ class ClaudeLLM:
         except (json.JSONDecodeError, ValidationError) as e:
             log.warning("output failed validation: %s", type(e).__name__)
             return LLMResult(parsed=None, error="invalid_output", **base)
-        return LLMResult(parsed=parsed, **base)
+        return LLMResult(parsed=parsed, fallback_used=msg.model != self.model, **base)
 
 
 def _failure(code: str) -> LLMResult:
     return LLMResult(parsed=None, stop_reason=None, model_served=None, request_id=None, input_tokens=None, output_tokens=None, error=code)
+
+
+def make_llm(settings) -> LLM:
+    """Pick the backend named by HAKIFLOW_AI_PROVIDER."""
+    if settings.provider == "anthropic":
+        return ClaudeLLM(settings.model, settings.effort)
+    from .llm_openai_compat import OpenAICompatibleLLM
+
+    if settings.provider in ("groq", "mistral") and not settings.api_key:
+        raise RuntimeError(f"{settings.provider} selected but its API key environment variable is not set")
+    return OpenAICompatibleLLM(settings.base_url, settings.model, settings.api_key)

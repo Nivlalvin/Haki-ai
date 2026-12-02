@@ -40,7 +40,7 @@ class FakeLLM:
             return LLMResult(parsed=None, refusal_category="general_harms", **base)
         if self.error:
             return LLMResult(parsed=None, error=self.error, **base)
-        return LLMResult(parsed=output_model.model_validate(self.next), **base)
+        return LLMResult(parsed=output_model.model_validate(self.next), fallback_used=self.model_served != "claude-opus-5-5", **base)
 
 
 @pytest.fixture
