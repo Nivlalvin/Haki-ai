@@ -47,6 +47,9 @@ class TaskRequest(BaseModel):
     # Institution-specific category list for classification; ignored by other tasks.
     taxonomy: list[str] | None = Field(default=None, max_length=100)
     language_hint: str | None = Field(default=None, max_length=20)
+    # Values the caller knows are identifying (submitter name, phone, email). Redacted
+    # before external inference in addition to pattern matches. Never logged.
+    redaction_terms: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ResultStatus(str, Enum):
@@ -65,6 +68,10 @@ class Provenance(BaseModel):
     anthropic_request_id: str | None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    output_sha256: str | None = Field(default=None, description="sha256 of the canonical JSON output, for the tamper-evident audit trail")
+    latency_ms: int | None = None
+    redaction_applied: bool = False
+    redacted_values: int = 0
 
 
 T = TypeVar("T")
@@ -80,3 +87,6 @@ class TaskResult(BaseModel, Generic[T]):
     output: T | None = None
     provenance: Provenance
     error: dict[str, Any] | None = None
+    # "manual_triage" when the model was unavailable (rate limit, timeout, circuit open):
+    # the caller should carry on without AI rather than retry.
+    fallback: str | None = None

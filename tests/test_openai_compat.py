@@ -71,7 +71,7 @@ def test_valid_json_parsed(provider):
     assert sent["auth"] == "Bearer gsk_test"
     assert sent["body"]["response_format"] == {"type": "json_object"}
     assert "JSON schema" in sent["body"]["messages"][0]["content"]
-    assert "<document" in sent["body"]["messages"][1]["content"]
+    assert "<citizen_narrative" in sent["body"]["messages"][1]["content"]
 
 
 def test_no_key_sends_no_auth_header(provider):  # Ollama
@@ -115,7 +115,8 @@ def test_provider_settings(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_x")
     s = Settings(provider="groq", signing_keys={})
     assert s.base_url == "https://api.groq.com/openai/v1" and s.model == "llama-3.3-70b-versatile" and s.api_key == "gsk_x"
-    assert isinstance(make_llm(s), OpenAICompatibleLLM)
+    llm = make_llm(s)
+    assert isinstance(llm.inner, OpenAICompatibleLLM) and llm.inner.timeout == 10.0  # wrapped in the circuit breaker
     o = Settings(provider="ollama", model="qwen2.5:14b", base_url="http://gpu-box:11434/v1", signing_keys={})
     assert o.model == "qwen2.5:14b" and o.base_url == "http://gpu-box:11434/v1"
 

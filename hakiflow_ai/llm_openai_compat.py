@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -28,7 +29,7 @@ RETRYABLE = {408, 409, 429, 500, 502, 503, 504}
 
 
 class OpenAICompatibleLLM:
-    def __init__(self, base_url: str, model: str, api_key: str | None, timeout: float = 300.0, max_retries: int = 2) -> None:
+    def __init__(self, base_url: str, model: str, api_key: str | None, timeout: float = 10.0, max_retries: int = 1) -> None:
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.api_key = api_key
@@ -53,7 +54,7 @@ class OpenAICompatibleLLM:
         }
         status, body = self._post(payload)
         if status is None:
-            return _failure("connection_error")
+            return _failure(body.get("_error", "connection_error"))
         if status != 200:
             log.error("provider returned HTTP %s", status)
             return _failure("rate_limited" if status == 429 else f"api_error_{status}")
@@ -69,7 +70,7 @@ class OpenAICompatibleLLM:
         )
         if choice.get("finish_reason") == "length":
             return LLMResult(parsed=None, error="output_truncated", **base)
-        text = (choice.get("message") or {}).get("content") or ""
+        text = _strip_fences((choice.get("message") or {}).get("content") or "")
         try:
             parsed = output_model.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError) as e:
@@ -91,9 +92,25 @@ class OpenAICompatibleLLM:
                 if e.code not in RETRYABLE or attempt == self.max_retries:
                     return e.code, {}
                 delay = float(e.headers.get("retry-after") or 2 ** attempt)
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            except (TimeoutError, socket.timeout):
+                return None, {"_error": "timeout"}  # do not retry: the breaker and manual triage take over
+            except urllib.error.URLError as e:
+                if isinstance(e.reason, (TimeoutError, socket.timeout)):
+                    return None, {"_error": "timeout"}
                 if attempt == self.max_retries:
                     return None, {}
                 delay = 2 ** attempt
-            time.sleep(min(delay, 30))
+            except json.JSONDecodeError:
+                return None, {}
+            time.sleep(min(delay, 5))
         return None, {}
+
+
+def _strip_fences(text: str) -> str:
+    """Open models often wrap JSON in ```json fences despite JSON mode. Strip them; nothing else is tolerated."""
+    t = text.strip()
+    if t.startswith("```") and t.endswith("```"):
+        t = t[3:-3].strip()
+        if t[:4].lower() == "json":
+            t = t[4:]
+    return t.strip()

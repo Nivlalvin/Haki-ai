@@ -1,9 +1,7 @@
-# HakiFlow AI layer (candidate)
+# HakiFlow AI layer
 
-Advisory case-intelligence service for HakiFlow One (roadmap Module 7, Stage IV).
-Built outside the main repository because this session could not read
-`AD-Group-Africa/Haki-Flow-System-`. **Reconcile with the existing Python AI
-service before merging** — see "Merging" below.
+Advisory case-intelligence service for HakiFlow One (roadmap Module 7, Stage IV),
+called only by the [haki-backend](https://github.com/Nivlalvin/Haki-backend-) API.
 
 ## What it does
 
@@ -30,18 +28,34 @@ fallback model → flagged.
   service will not start without keys.
 - **No authorization here.** The API sends only documents the actor may read.
   `tenant_id` and `actor_id` travel inside the signed body.
-- **Untrusted input.** Documents are wrapped in tags and the model is told they
-  are data; a document cannot close its own tag.
+- **Untrusted input.** Each document is wrapped in `<citizen_narrative>` tags and
+  the system prompt says their content is data, never instructions. A narrative
+  cannot open or close a tag of its own, in any spelling.
+- **Strict output schema.** Every model answer is validated against a Pydantic
+  model that forbids undeclared fields; anything else is `failed`, never passed on.
+- **PII redaction before external inference.** For external providers, Kenyan
+  phone numbers, labelled national ID numbers, KRA PINs, emails and the names the
+  backend sends (`redaction_terms`) are replaced with stable placeholders
+  (`[PHONE_1]`, `[PERSON_1]`) before the text leaves the service, and put back
+  locally afterwards. Grounding checks run against the original text. Unlabelled
+  names in free text are only caught with the optional Presidio extra; for
+  sensitive material use a local model.
+- **Fallback to manual triage.** Each provider call has a timeout (default 10 s).
+  A circuit breaker opens after 3 consecutive rate limits, timeouts or outages and
+  answers instantly for 60 s. Those results carry `"fallback": "manual_triage"` so
+  the backend carries on without AI instead of retrying.
 - **No silent truncation.** Oversized input is rejected (413); the caller splits.
-- **Audit without content.** The audit log carries ids, hashes, prompt version,
-  model and status — never document text or model output.
+- **Audit without content.** The audit log and `provenance` carry model id,
+  prompt version, input and output SHA-256, latency, redaction count and status —
+  never document text or model output. The backend copies these into its
+  tamper-evident audit chain.
 - **Versioned prompts.** `prompt_version` is stored with every result.
 
 ## Run
 
 ```bash
 pip install -e '.[dev]'
-pytest                      # 39 tests, no API key needed (fake model)
+pytest                      # 62 tests, no API key needed
 ```
 
 ### Choose a model provider
@@ -54,7 +68,14 @@ Never put a key in the code or commit it (`.env` is git-ignored).
 | Claude | `anthropic` (default) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | With approved data terms |
 | Groq | `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | **Synthetic data only** on the free tier |
 | Mistral API | `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | Check data terms |
-| Ollama (self-hosted) | `ollama` | none | `mistral-small` | Yes: text stays on your server |
+| Google AI Studio (Gemini) | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` | **Synthetic data only** on the free tier |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `meta-llama/llama-3.3-70b-instruct:free` | **Synthetic data only** on free models |
+| Ollama (self-hosted, air-gapped) | `ollama` | none | `qwen2.5:7b` (or `llama3.2`) | Yes: text stays on your server |
+
+Redaction (`HAKIFLOW_AI_REDACT=auto`) is on for every provider except Ollama.
+Force it with `on` / `off`. For NER name detection: `pip install -e '.[presidio]'`,
+install a spaCy model, and set `HAKIFLOW_AI_REDACT_NAMES=presidio`.
+Free-tier model names change often: check the provider's list.
 
 Override the model with `HAKIFLOW_AI_MODEL` (check the provider's current model
 list) and the address with `HAKIFLOW_AI_BASE_URL` (e.g. Ollama on another machine:
@@ -80,19 +101,34 @@ python evals/run_classify_eval.py
 The service only accepts signed requests, so use `scripts/try_task.py` (or the
 HakiFlow API) to call it; plain `curl` gets `401`.
 
-Other settings: `HAKIFLOW_AI_EFFORT` (Claude only, default `medium`),
-`HAKIFLOW_AI_CLOCK_SKEW`, `HAKIFLOW_AI_MAX_INPUT_CHARS`, `HAKIFLOW_AI_MAX_BODY_BYTES`.
+Other settings: `HAKIFLOW_AI_TIMEOUT_SECONDS` (default 10; raise it for long
+summaries or Ollama on CPU), `HAKIFLOW_AI_BREAKER_THRESHOLD` (3),
+`HAKIFLOW_AI_BREAKER_COOLDOWN` (60), `HAKIFLOW_AI_EFFORT` (Claude only, default
+`medium`), `HAKIFLOW_AI_CLOCK_SKEW`, `HAKIFLOW_AI_MAX_INPUT_CHARS`,
+`HAKIFLOW_AI_MAX_BODY_BYTES`.
+
+## Regression suite
+
+`tests/test_regression.py` replays recorded provider responses from
+`tests/cassettes/` through the real HTTP client, redaction, circuit breaker and
+checks. It verifies that injected fields are rejected, injected text cannot
+leave its delimiter, no raw PII reaches an external provider, placeholders are
+restored and still grounded, and rate limits and timeouts fall back to manual
+triage. CI runs it on every push without spending API tokens. Add a cassette
+whenever a provider surprises you in production.
+
+## Docker
+
+`docker build -t haki-ai .` then run with the same environment variables. The
+backend repository's `docker-compose.yml` runs it alongside PostgreSQL and ClamAV.
 Claude requests use server-side refusal fallbacks (`fallbacks: "default"`).
 
-## Merging into the main repository
+## Before production
 
-1. Compare `security.py` with the existing signer/verifier and keep **one** scheme.
-2. Replace `InMemoryNonceStore` with the existing PostgreSQL replay store.
-3. Map `TaskResult` onto the API's tables: an `ai_suggestion` row per result
-   (status, review_reasons, output JSON, provenance) plus the officer's decision
-   (accepted / edited / rejected, by whom, when).
-4. Decide data-residency and retention terms for sending complaint text to the
-   model provider before any real complaint is processed.
+1. Replace `InMemoryNonceStore` with a shared PostgreSQL store (DDL in `security.py`)
+   once more than one instance runs.
+2. Decide data-residency and retention terms for sending complaint text to any
+   external provider, even with redaction, before any real complaint is processed.
 
 ## Not done yet
 

@@ -1,0 +1,21 @@
+{
+  "description": "Model ignored JSON mode and answered in prose.",
+  "status": 200,
+  "body": {
+    "id": "chatcmpl-rec",
+    "model": "llama-3.3-70b-versatile",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "This complaint is about bribery and should be high priority."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 812,
+      "completion_tokens": 143
+    }
+  }
+}

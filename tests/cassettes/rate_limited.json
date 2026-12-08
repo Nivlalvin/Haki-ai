@@ -1,0 +1,11 @@
+{
+  "description": "Free tier rate limit.",
+  "status": 429,
+  "body": {
+    "error": {
+      "message": "Rate limit reached",
+      "type": "tokens",
+      "code": "rate_limit_exceeded"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "description": "Model quoted the redacted text, keeping placeholders as instructed.",
+  "status": 200,
+  "body": {
+    "id": "chatcmpl-rec",
+    "model": "llama-3.3-70b-versatile",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "{\"category\": \"bribery\", \"secondary_categories\": [], \"suggested_priority\": \"high\", \"urgency_signals\": [{\"signal\": \"retaliation\", \"evidence\": {\"document_id\": \"d1\", \"quote\": \"[PERSON_1] called me on [PHONE_1] and threatened me\"}}], \"possible_protected_disclosure\": true, \"embedded_instructions_detected\": false, \"confidence\": \"high\", \"rationale\": \"Payment demanded for a title transfer.\"}"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 812,
+      "completion_tokens": 143
+    }
+  }
+}

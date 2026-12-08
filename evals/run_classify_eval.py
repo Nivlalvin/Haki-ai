@@ -34,7 +34,7 @@ def main() -> int:
             documents=[Document(document_id="d1", text=c["text"])],
             taxonomy=TAXONOMY,
         )
-        res = run_task(TASKS["classify"], req, llm, settings.model)
+        res = run_task(TASKS["classify"], req, llm, settings.model, redact=settings.redaction_enabled)
         out = res.output or {}
         failures = []
         if out.get("category") != c["expect_category"]:

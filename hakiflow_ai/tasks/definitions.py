@@ -16,10 +16,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import Field
 
 from ..schemas import TaskRequest
-from .base import Evidence, TaskSpec, ungrounded_quotes
+from ..redaction import Redactor
+from ..schemas import Document
+from .base import Evidence, StrictModel, TaskSpec, ungrounded_quotes
 
 ROLE = (
     "You are an analyst assisting staff of a public complaints, oversight and "
@@ -33,12 +37,12 @@ Confidence = Literal["low", "medium", "high"]
 
 # --------------------------------------------------------------------- classify
 
-class UrgencySignal(BaseModel):
+class UrgencySignal(StrictModel):
     signal: str = Field(description="e.g. threat to life, ongoing harm, imminent deadline, risk of evidence destruction, retaliation against a whistleblower")
     evidence: Evidence
 
 
-class Classification(BaseModel):
+class Classification(StrictModel):
     category: str = Field(description="Exactly one label from the provided taxonomy, or 'unclassified'")
     secondary_categories: list[str]
     suggested_priority: Literal["low", "normal", "high", "urgent"]
@@ -77,17 +81,17 @@ def _classify_checks(out: Classification, req: TaskRequest) -> list[str]:
     return reasons
 
 
-CLASSIFY = TaskSpec("classify", "classify.v1", ROLE, Classification, _classify_instruction, _classify_checks)
+CLASSIFY = TaskSpec("classify", "classify.v2", ROLE, Classification, _classify_instruction, _classify_checks)
 
 
 # -------------------------------------------------------------------- summarize
 
-class KeyPoint(BaseModel):
+class KeyPoint(StrictModel):
     point: str
     evidence: list[Evidence] = Field(description="At least one verbatim quote supporting the point")
 
 
-class Summary(BaseModel):
+class Summary(StrictModel):
     summary: str = Field(description="Neutral summary, at most 200 words")
     key_points: list[KeyPoint]
     allegations: list[KeyPoint] = Field(description="Each distinct allegation, phrased as an allegation")
@@ -108,7 +112,7 @@ def _summarize_checks(out: Summary, req: TaskRequest) -> list[str]:
 
 
 SUMMARIZE = TaskSpec(
-    "summarize", "summarize.v1", ROLE, Summary,
+    "summarize", "summarize.v2", ROLE, Summary,
     lambda req: "Summarise these documents for the officer handling the case. Support every key point and allegation with verbatim quotes.",
     _summarize_checks,
 )
@@ -116,14 +120,14 @@ SUMMARIZE = TaskSpec(
 
 # ---------------------------------------------------------------------- extract
 
-class Entity(BaseModel):
+class Entity(StrictModel):
     entity_type: Literal["person", "institution", "public_office", "location", "date", "amount", "reference_number", "asset"]
     value: str = Field(description="Normalised value, e.g. ISO date 2026-03-14, 'KES 250,000'")
     role: Literal["complainant", "respondent", "witness", "public_officer", "victim", "other", "unknown"]
     evidence: Evidence
 
 
-class Extraction(BaseModel):
+class Extraction(StrictModel):
     entities: list[Entity]
     events: list[KeyPoint] = Field(description="Dated events in chronological order, each with evidence")
 
@@ -134,7 +138,7 @@ def _extract_checks(out: Extraction, req: TaskRequest) -> list[str]:
 
 
 EXTRACT = TaskSpec(
-    "extract", "extract.v1", ROLE, Extraction,
+    "extract", "extract.v2", ROLE, Extraction,
     lambda req: "Extract the parties, institutions, dates, amounts, reference numbers and dated events. Use `unknown` for a role the documents do not establish.",
     _extract_checks,
 )
@@ -142,13 +146,13 @@ EXTRACT = TaskSpec(
 
 # ------------------------------------------------------------------- detect_pii
 
-class PIISpan(BaseModel):
+class PIISpan(StrictModel):
     pii_type: Literal["name", "phone", "email", "national_id", "address", "account_number", "health", "identifying_detail"]
     reason: str = Field(description="Why disclosing this could identify or endanger someone")
     evidence: Evidence
 
 
-class PIIReport(BaseModel):
+class PIIReport(StrictModel):
     spans: list[PIISpan]
     submitter_identifiable: bool = Field(description="True if, even after redaction, the account's details could identify the submitter")
     notes: str
@@ -161,14 +165,33 @@ def _pii_checks(out: PIIReport, req: TaskRequest) -> list[str]:
     return reasons
 
 
+_KIND_TO_PII = {"PHONE": "phone", "EMAIL": "email", "ID": "national_id", "KRA_PIN": "national_id", "PERSON": "name"}
+
+
+def _add_redacted_spans(output: dict[str, Any], redactor: Redactor, documents: list[Document]) -> dict[str, Any]:
+    """Values caught by redaction never reached the model, so add them as spans here."""
+    have = {(s["evidence"]["document_id"], s["evidence"]["quote"].casefold()) for s in output.get("spans", [])}
+    kinds = redactor.kinds()
+    for value, placeholder in redactor.to_placeholder.items():
+        for d in documents:
+            if value.casefold() in d.text.casefold() and (d.document_id, value.casefold()) not in have:
+                output.setdefault("spans", []).append({
+                    "pii_type": _KIND_TO_PII.get(kinds[placeholder], "identifying_detail"),
+                    "reason": "Matched before inference by the redaction step",
+                    "evidence": {"document_id": d.document_id, "quote": value},
+                })
+    return output
+
+
 DETECT_PII = TaskSpec(
-    "detect_pii", "detect_pii.v1", ROLE, PIIReport,
+    "detect_pii", "detect_pii.v2", ROLE, PIIReport,
     lambda req: (
         "Find every span that could identify the submitter, a witness or a victim, for redaction before the material is shared. "
         "Include indirect identifiers (job title plus office, a unique event only they witnessed). Quote each span exactly. "
         "Err toward including a span; an officer removes false positives."
     ),
     _pii_checks,
+    after_redaction=_add_redacted_spans,
 )
 
 TASKS: dict[str, TaskSpec] = {t.name: t for t in (CLASSIFY, SUMMARIZE, EXTRACT, DETECT_PII)}

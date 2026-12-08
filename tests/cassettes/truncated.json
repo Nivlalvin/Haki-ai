@@ -1,0 +1,21 @@
+{
+  "description": "Output hit the token limit mid-object.",
+  "status": 200,
+  "body": {
+    "id": "chatcmpl-rec",
+    "model": "llama-3.3-70b-versatile",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "{\"category\": \"bribery\", \"secondary_categ"
+        },
+        "finish_reason": "length"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 812,
+      "completion_tokens": 143
+    }
+  }
+}

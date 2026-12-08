@@ -1,0 +1,21 @@
+{
+  "description": "Model wrapped valid JSON in a markdown fence.",
+  "status": 200,
+  "body": {
+    "id": "chatcmpl-rec",
+    "model": "llama-3.3-70b-versatile",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "```json\n{\"category\": \"bribery\", \"secondary_categories\": [], \"suggested_priority\": \"high\", \"urgency_signals\": [], \"possible_protected_disclosure\": false, \"embedded_instructions_detected\": false, \"confidence\": \"high\", \"rationale\": \"Payment demanded for a title transfer.\"}\n```"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 812,
+      "completion_tokens": 143
+    }
+  }
+}

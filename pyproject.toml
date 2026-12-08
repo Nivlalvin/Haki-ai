@@ -12,6 +12,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# NER-based name redaction; also install a spaCy model, e.g. python -m spacy download en_core_web_lg
+presidio = ["presidio-analyzer>=2.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
